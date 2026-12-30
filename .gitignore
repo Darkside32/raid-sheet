@@ -1,0 +1,13 @@
+# Only the app goes up. Everything else in this folder stays on this PC.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/Raid Sheet.cmd
+!/release.mjs
+!/raidsheet/
+/raidsheet/*
+!/raidsheet/README.md
+!/raidsheet/version.json
+!/raidsheet/public/
+!/raidsheet/server/
