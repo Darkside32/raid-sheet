@@ -29,9 +29,22 @@
   const who = (q, o) => ({ me: state.tracked.includes(q.id) && !Store.objDone(q, o), pals: pals().filter((m) => Mates.needs(m, q, o)) });
   const needed = (q, o) => { const w = who(q, o); return w.me || w.pals.length > 0; };
   const duoSig = () => (state.duo ? JSON.stringify(pals().map((m) => [m.id, m.q, m.o])) : "");
-  function quests() {
-    return [...new Set(state.tracked.concat(...pals().map((m) => m.q)))].map((id) => db.quest[id]).filter((q) => q && q.maps.includes(state.map));
+  const everyQuest = () => [...new Set(state.tracked.concat(...pals().map((m) => m.q)))].map((id) => db.quest[id]).filter((q) => q && q.maps.includes(state.map));
+  // Things you've said you're not taking, and the quests that can't be done without them.
+  const without = () => state.without || [], idOf = (any) => any.slice().sort().join();
+  const takes = (o) => (o.mark ? [o.mark] : ["plantItem", "useItem"].includes(o.t) && o.items && o.items.length ? o.items : null);
+  function needsOf(q) {
+    const still = (o) => !o.opt && !Store.HAND_IN.has(o.t) && o.maps.includes(state.map) && needed(q, o);
+    return Store.keysFor(q, state.map, still).map((k) => k.any).concat(q.obj.filter(still).map(takes).filter(Boolean)).map((any) => ({ id: idOf(any), any }));
   }
+  const quests = () => (without().length ? everyQuest().filter((q) => !needsOf(q).some((n) => without().includes(n.id))) : everyQuest());
+  function leftOut() {
+    const out = new Map(); if (!without().length) return [];
+    for (const q of everyQuest()) for (const n of needsOf(q)) if (without().includes(n.id)) { const x = out.get(n.id) || { ...n, q: [] }; if (!x.q.includes(q.n)) x.q.push(q.n); out.set(n.id, x); }
+    return [...out.values()];
+  }
+  const leaveOut = (id) => set({ without: [...new Set(without().concat(id))], packed: state.packed.filter((x) => x !== id) });
+  const takeBack = (id) => set({ without: without().filter((x) => x !== id) });
   function jobs() {
     const placed = [], loose = [], exits = [], ways = [];
     const skip = mine().skip || [];
@@ -108,8 +121,8 @@
   }
   // What a raid needs that you haven't ticked under Bring.
   function asks(r) {
-    const jobs = r.stops.flatMap((s) => s.jobs), out = new Map(), add = (any) => { const k = any.slice().sort().join(); if (!state.packed.includes(any[0]) && !state.packed.includes(k)) out.set(k, any[0]); };
-    for (const { o } of jobs) if (o.mark) add([o.mark]); else if (["plantItem", "useItem"].includes(o.t) && o.items && o.items.length) add(o.items);
+    const jobs = r.stops.flatMap((s) => s.jobs), out = new Map(), add = (any) => { const k = idOf(any); if (!state.packed.includes(any[0]) && !state.packed.includes(k)) out.set(k, any[0]); };
+    for (const { o } of jobs) if (takes(o)) add(takes(o));
     for (const q of r.quests) for (const k of Store.keysFor(q, state.map, (o) => r.ids.includes(o.id))) add(k.any);
     return [...out.values()];
   }
@@ -124,7 +137,7 @@
   // before one, at the spawn you picked.
   function current() {
     const m = db.map[state.map], me = here(), ran = clock();
-    const sig = [state.map, JSON.stringify(mine()), state.tracked.join(), state.done.length, state.objDone.join(), db.stamp, state.raidMin, duoSig(), me ? me.p.join() : "", trail().length, raid() ? raid().start : "", me && ran !== null ? Math.floor(ran) : "", state.duo ? pals().map((x) => x.me && x.me.at).join() : ""].join("|");
+    const sig = [state.map, JSON.stringify(mine()), state.tracked.join(), state.done.length, state.objDone.join(), without().join(), db.stamp, state.raidMin, duoSig(), me ? me.p.join() : "", trail().length, raid() ? raid().start : "", me && ran !== null ? Math.floor(ran) : "", state.duo ? pals().map((x) => x.me && x.me.at).join() : ""].join("|");
     if (memo.sig === sig) return memo.val;
     const { placed, loose, exits: outs, ways } = jobs(), been = [], open = m.extracts.filter((e) => e.f !== "scav" && MapView.inside(e.p));
     const held = kept(), rest = (j) => !held || !held.includes(j.o.id); // in a raid, the rest are for next time
@@ -159,24 +172,23 @@
     const keys = [], skipping = mine().skip || [];
     for (const q of quests()) for (const k of Store.keysFor(q, state.map, (o) => needed(q, o))) {
       const w = who(q, k.o);
-      if (skipping.includes(k.o.id) || (ids && !ids.has(k.o.id) && placed.some((j) => j.o.id === k.o.id))) continue;
+      if (skipping.includes(k.o.id) || without().includes(k.id) || (ids && !ids.has(k.o.id) && placed.some((j) => j.o.id === k.o.id))) continue;
       const have = keys.find((x) => x.id === k.id);
       if (have) { if (!have.q.includes(q.n)) have.q.push(q.n); have.me = have.me || w.me; have.pals = [...new Set(have.pals.concat(w.pals))]; } else keys.push({ id: k.id, any: k.any, q: [q.n], me: w.me, pals: w.pals });
     }
-    for (const a of m.access) if (db.items[a]) keys.unshift({ id: a, any: [a], q: ["Getting into " + m.name], me: true, pals: [] });
+    for (const a of m.access) if (db.items[a]) keys.unshift({ id: a, any: [a], q: ["Getting into " + m.name], me: true, pals: [], door: true });
     const gear = [];
     for (const j of placed.concat(loose)) {
       if (j.skipped || (j.zones && !now(j))) continue;
-      const { o, q } = j, want = o.mark ? [o.mark] : ["plantItem", "useItem"].includes(o.t) ? o.items : null;
-      if (!want || !want.length) continue;
-      const k = want.slice().sort().join(), have = gear.find((x) => x.id === k);
+      const { o, q } = j, want = takes(o); if (!want) continue;
+      const k = idOf(want), have = gear.find((x) => x.id === k);
       if (have) { if (j.me || !have.me) have.n = (j.me && !have.me ? 0 : have.n) + (o.c || 1); have.me = have.me || j.me; have.pals = [...new Set(have.pals.concat(j.pals))]; if (!have.q.includes(q.n)) have.q.push(q.n); } else gear.push({ id: k, any: want, n: o.c || 1, q: [q.n], fir: o.fir, me: j.me, pals: j.pals });
     }
 
     // Raids you're not on, and how far each one's nearest stop is from you.
     const others = all.map((r, i) => ({ r, i, d: start && r.path.length ? Math.min(...r.path.map((p) => Geo.dist(start, p))) : null })).filter((x) => x.i !== at);
     route.mins = route.order.length ? Math.max(1, Math.round(Split.secs(route.total, route.order) / 60)) : 0;
-    memo = { sig, val: { raids: all, at, others, start, me: !!me, n: (memo.val ? memo.val.n : 0) + 1, ...route, been, rivals, keys, gear, loose, exits, placed, exitWhy: chosen ? "yours" : forced ? "quest" : "near", open } };
+    memo = { sig, val: { raids: all, at, others, start, me: !!me, n: (memo.val ? memo.val.n : 0) + 1, ...route, been, rivals, keys, gear, out: leftOut(), loose, exits, placed, exitWhy: chosen ? "yours" : forced ? "quest" : "near", open } };
     return memo.val;
   }
 
@@ -227,5 +239,5 @@
     return Math.atan2(x, y) * 180 / Math.PI;
   }
 
-  window.Plan = { pick, lock, kept, asks, who, needed, duoSig, shut, lacks, fits, clock, notMine, hostile: () => isScav() || !!mine().hostile, aim, current, quests, setStart, pickStart, setExit, skip, putBack, patch, goal, wayOut, next, skipped: () => jobs().placed.filter((j) => j.skipped) };
+  window.Plan = { leaveOut, takeBack, pick, lock, kept, asks, who, needed, duoSig, shut, lacks, fits, clock, notMine, hostile: () => isScav() || !!mine().hostile, aim, current, quests, setStart, pickStart, setExit, skip, putBack, patch, goal, wayOut, next, skipped: () => jobs().placed.filter((j) => j.skipped) };
 })();

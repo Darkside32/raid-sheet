@@ -4,11 +4,11 @@
   "use strict";
   const KEY = "raidsheet.v2";
   const SAVED = ["map", "tab", "filter", "kappa", "layers", "base", "loot", "best", "follow", "gun", "gunOwn", "gunGoal", "gunRecent", "kit", "gunView", "stash", "runAs", "runMin", "raidMin", "deep", "deepKnown", "duo", "voice", "voiceVol"];
-  const PROGRESS = ["level", "faction", "tracked", "done", "failed", "objDone", "plan", "packed", "got", "hide", "ll"];
+  const PROGRESS = ["level", "faction", "tracked", "done", "failed", "objDone", "plan", "packed", "without", "got", "hide", "ll"];
 
   const state = {
     ready: false, mode: "regular", map: "ground-zero", tab: "quests", quest: null, hover: null, objective: null,
-    level: null, faction: null, tracked: [], done: [], failed: [], objDone: [], plan: {}, packed: [], got: {}, hide: {}, keep: "all", keepFind: "", keepOpen: null, keepLater: false, station: null,
+    level: null, faction: null, tracked: [], done: [], failed: [], objDone: [], plan: {}, packed: [], without: [], got: {}, hide: {}, keep: "all", keepFind: "", keepOpen: null, keepLater: false, station: null,
     filter: "tracked", kappa: false, search: "",
     layers: { exits: true, scavExits: false, spawns: false, scavs: false, bosses: false, locks: false, hazards: true, switches: false, guns: false, transits: false, btr: false, heat: false, un: true },
     loot: [], item: null, floor: null, base: "both", spot: null, ruler: null, open: null, bare: false, follow: true,

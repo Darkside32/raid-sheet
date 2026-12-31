@@ -616,8 +616,8 @@
   function draw() {
     if (!map) return;
     const s = state, f = s.floor, on = JSON.stringify(s.layers), z = map.getZoom(), dr = !!s.drill;
-    const quests = [s.quest, s.hover, s.objective, s.filter, s.kappa, s.search, s.tab, JSON.stringify(s.me), s.level, s.faction, s.tracked.length, s.done.length, s.objDone.length, f, dr, z, s.runAs].join("|") + s.tracked.join() + Plan.duoSig();
-    const planSig = s.tab + JSON.stringify(s.plan[slug] || 0) + s.tracked.join() + s.objDone.length + s.done.length + (s.hoverStop ?? "") + f + dr + JSON.stringify(s.me) + s.runAs + s.runMin + JSON.stringify(s.got).length + Plan.duoSig() + ((s.live && s.live.raid && s.live.raid.start) || "") + db.stamp + (s.ready && !dr ? "n" + Plan.current().n : "");
+    const quests = [s.quest, s.hover, s.objective, s.filter, s.kappa, s.search, s.tab, JSON.stringify(s.me), s.level, s.faction, s.tracked.length, s.done.length, s.objDone.length, f, dr, z, s.runAs].join("|") + s.tracked.join() + (s.without || []).join() + Plan.duoSig();
+    const planSig = s.tab + JSON.stringify(s.plan[slug] || 0) + (s.without || []).join() + s.tracked.join() + s.objDone.length + s.done.length + (s.hoverStop ?? "") + f + dr + JSON.stringify(s.me) + s.runAs + s.runMin + JSON.stringify(s.got).length + Plan.duoSig() + ((s.live && s.live.raid && s.live.raid.start) || "") + db.stamp + (s.ready && !dr ? "n" + Plan.current().n : "");
     const wayTick = s.wayTick || 0;
     once("art", s.base, drawArt);
     once("floor", String(f), drawFloor);
