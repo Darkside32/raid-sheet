@@ -43,7 +43,7 @@
     for (const q of everyQuest()) for (const n of needsOf(q)) if (without().includes(n.id)) { const x = out.get(n.id) || { ...n, q: [] }; if (!x.q.includes(q.n)) x.q.push(q.n); out.set(n.id, x); }
     return [...out.values()];
   }
-  const leaveOut = (id) => set({ without: [...new Set(without().concat(id))], packed: state.packed.filter((x) => x !== id) });
+  const leaveOut = (id) => set({ without: [...new Set(without().concat(id))] });
   const takeBack = (id) => set({ without: without().filter((x) => x !== id) });
   function jobs() {
     const placed = [], loose = [], exits = [], ways = [];
@@ -57,6 +57,15 @@
       if (o.t === "extract") (o.exit && w.me ? exits : loose).push(j);
       else if (spots && spots.length) placed.push({ ...j, spots: spots.map((s) => s.p), zones: spots });
       else loose.push(j);
+    }
+    // Some quests aren't tied to a map, like kills with grenades. They count wherever you are, so they come along on every raid.
+    const out = without().length ? everyQuest().filter((q) => !quests().includes(q)) : [];
+    for (const id of new Set(state.tracked.concat(...pals().map((m) => m.q)))) {
+      const q = db.quest[id]; if (!q || out.includes(q)) continue;
+      for (const o of q.obj) {
+        if (o.opt || o.maps.length || !(o.t === "shoot" || (!q.maps.length && ["extract", "experience"].includes(o.t)))) continue;
+        const w = who(q, o); if (w.me || w.pals.length) loose.push({ q, o, ...w, skipped: skip.includes(o.id), any: true });
+      }
     }
     return { placed, loose, exits, ways };
   }
@@ -119,11 +128,10 @@
     const p = mine().pick, hits = (r) => (p && !p.raid ? r.ids.filter((id) => p.ids.includes(id)).length : 0);
     const at = all.reduce((b, r, i) => (hits(r) > hits(all[b]) ? i : b), 0); return { ids: new Set(all[at].ids), at };
   }
-  // What a raid needs that you haven't ticked under Bring.
+  // Anything on the list that isn't left out counts as packed. So for another raid, only what this one didn't call for is worth a mention.
   function asks(r) {
-    const jobs = r.stops.flatMap((s) => s.jobs), out = new Map(), add = (any) => { const k = idOf(any); if (!state.packed.includes(any[0]) && !state.packed.includes(k)) out.set(k, any[0]); };
-    for (const { o } of jobs) if (takes(o)) add(takes(o));
-    for (const q of r.quests) for (const k of Store.keysFor(q, state.map, (o) => r.ids.includes(o.id))) add(k.any);
+    const each = (ids, say) => { for (const q of everyQuest()) { for (const k of Store.keysFor(q, state.map, (o) => ids.includes(o.id))) say(k.id, k.any); for (const o of q.obj) if (ids.includes(o.id) && takes(o)) say(idOf(takes(o)), takes(o)); } };
+    const have = new Set(), out = new Map(); each(kept() || [], (id) => have.add(id)); each(r.ids, (id, any) => { if (!have.has(id)) out.set(id, any[0]); });
     return [...out.values()];
   }
   const pick = (ids) => { const r = raid(); patch({ pick: { ids, ...(r && !r.scav ? { raid: r.start } : {}) } }); };
@@ -146,7 +154,8 @@
     const todo = [];
     for (const job of placed) {
       if (job.skipped) continue;
-      const j = { ...job, spots: left(job) }; if (!j.spots.length) been.push(job); else if (now(job)) todo.push(j);
+      const rest = left(job), want = (mine().spot || {})[job.o.id], yours = want ? rest.filter((p) => Geo.dist(p, want) < 1) : [];
+      const j = { ...job, spots: yours.length ? yours : rest, anyOf: rest }; if (!j.spots.length) been.push(job); else if (now(job)) todo.push(j);
     }
     const stops = gather(todo);
 
@@ -213,6 +222,14 @@
     patch({ skip: off ? have.filter((i) => !ids.includes(i)) : [...new Set(have.concat(ids))] });
   }
 
+  // Many steps can be done at any one of several places. The route takes the one that suits it; these are the others.
+  function choices(j, at) {
+    const p = j.spots.reduce((a, b) => (Geo.dist(at, a) <= Geo.dist(at, b) ? a : b)), here = Split.place(state.map, p), others = new Map();
+    for (const s of (j.anyOf || []).slice().sort((a, b) => Geo.dist(p, a) - Geo.dist(p, b))) { if (Geo.dist(p, s) < 40) continue; const n = Split.place(state.map, s); if (n !== here && !others.has(n)) others.set(n, s); }
+    return { here, others: [...others].map(([n, p]) => ({ n, p })) };
+  }
+  const goTo = (id, p) => patch({ spot: { ...(mine().spot || {}), [id]: p } });
+
   // --- what's next, from where you stand
   function aim(me, p) {
     const m = db.map[state.map], to = Geo.bearing(m, me.p, p);
@@ -224,7 +241,7 @@
   function goal() {
     if (isScav()) return null; // quests are for your PMC
     const me = here(), s = current().order[0]; if (!s) return null;
-    const j = s.jobs.find((x) => x.me) || s.jobs[0], p = j.spots.reduce((a, b) => (Geo.dist(s.p, a) <= Geo.dist(s.p, b) ? a : b));
+    const first = s.jobs.find((x) => x.me) || s.jobs[0], j = { ...first, also: [...new Set(s.jobs.filter((x) => x.q !== first.q).map((x) => x.q.n))] }, p = j.spots.reduce((a, b) => (Geo.dist(s.p, a) <= Geo.dist(s.p, b) ? a : b));
     return me ? { ...j, ...aim(me, p), here: (Geo.dist(me.p, p) < 6 && Math.abs(me.p[1] - p[1]) < 2.5) || j.zones.some((z) => zone(z, me.p)) } : { ...j, p };
   }
   // Nothing left to do: the way out.
@@ -239,5 +256,5 @@
     return Math.atan2(x, y) * 180 / Math.PI;
   }
 
-  window.Plan = { leaveOut, takeBack, pick, lock, kept, asks, who, needed, duoSig, shut, lacks, fits, clock, notMine, hostile: () => isScav() || !!mine().hostile, aim, current, quests, setStart, pickStart, setExit, skip, putBack, patch, goal, wayOut, next, skipped: () => jobs().placed.filter((j) => j.skipped) };
+  window.Plan = { choices, goTo, leaveOut, takeBack, pick, lock, kept, asks, who, needed, duoSig, shut, lacks, fits, clock, notMine, hostile: () => isScav() || !!mine().hostile, aim, current, quests, setStart, pickStart, setExit, skip, putBack, patch, goal, wayOut, next, skipped: () => jobs().placed.filter((j) => j.skipped) };
 })();

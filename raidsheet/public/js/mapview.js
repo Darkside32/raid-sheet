@@ -400,14 +400,15 @@
     if (state.search.trim()) { const hit = new Set(Store.search(state.search).map((q) => q.id)); list = Store.questsOn(slug, "all").filter((q) => hit.has(q.id)); }
     if (state.tab === "plan") list = Run.on() ? [] : Plan.quests();
     for (const id of [state.quest, state.hover]) if (id && !list.some((q) => q.id === id) && db.quest[id]) list = list.concat(db.quest[id]);
-    const out = [];
+    const out = [], other = new Map(); // in Plan: the other places a stop's step could be done
+    if (state.tab === "plan" && !Run.on()) Plan.current().order.forEach((s, i) => s.jobs.forEach((j) => Plan.choices(j, s.p).others.forEach((c) => other.set(j.o.id + c.p.join(), { id: j.o.id, n: i + 1, p: c.p }))));
     for (const q of list) {
       const st = Store.status(q);
       for (const o of q.obj) {
         if (!o.pts || !o.pts[slug] || (o.opt && state.tab === "plan")) continue;
         const duo = state.tab === "plan" && state.duo ? Plan.who(q, o) : null;
         if ((duo ? !duo.me && !duo.pals.length : Store.objDone(q, o)) && focus !== q.id) continue;
-        for (const s of o.pts[slug]) out.push({ q, o, p: s.p, ring: s.o, pal: duo && !duo.me && duo.pals[0], st: duo ? "tracked" : st, on: focus === q.id, dim: focus && focus !== q.id });
+        for (const s of o.pts[slug]) out.push({ q, o, or: other.get(o.id + s.p.join()), p: s.p, ring: s.o, pal: duo && !duo.me && duo.pals[0], st: duo ? "tracked" : st, on: focus === q.id, dim: focus && focus !== q.id });
       }
     }
     return out;
@@ -434,23 +435,24 @@
       const mine = g.items.some((i) => i.st === "tracked") || g.on;
       const hot = g.items.some((i) => i.o.id === state.objective);
       const cls = `quest ${mine ? "mine" : "other"}${g.dim || (plan && !hot) ? " dim" : ""}${hot ? " hot" : ""}${!g.items.some((i) => i.pal) && g.items.every((i) => Store.objDone(i.q, i.o)) ? " ticked" : ""}${g.items.every((i) => i.pal) ? ` pal p${lead.pal.c}` : ""}`;
-      const inner = mine
+      const or = plan && !g.on && quests.length === 1 && lead.or; // somewhere else to do a stop you already have
+      const inner = or ? `<span class="pin">${face(lead.q.t)}</span><i>${esc(lead.q.n)}<u>or here</u></i>` : mine
         ? `<span class="pin">${face(lead.q.t)}</span><span class="act">${quests.length > 1 ? quests.length : Icon(Store.GLYPH[lead.o.t] || "dot")}</span>`
         : `<span class="bang">${quests.length > 1 ? quests.length : "!"}</span>`;
-      mark(lead.p, `${inner}${tag(lead.p)}`, cls, {
-        tip: questTip(g.items, lead), lift: mine ? -24 : -14, z: g.on ? 500 : mine ? 400 : 200, alt: quests.map((q) => q.n).join(", "),
-        click: () => window.App.pickFromMap(quests, lead),
+      mark(lead.p, `${inner}${tag(lead.p)}`, cls + (or ? " orhere" : ""), {
+        tip: questTip(g.items, lead, or), lift: mine ? -24 : -14, z: g.on ? 500 : mine ? 400 : 200, alt: quests.map((q) => q.n).join(", "),
+        click: () => (or ? Plan.goTo(or.id, or.p) : window.App.pickFromMap(quests, lead)),
       }).addTo(layers.quests);
     }
   }
-  function questTip(items, lead) {
+  function questTip(items, lead, or) {
     const shown = [...new Map(items.map((i) => [i.o.id, i])).values()], q = lead.q;
     const keys = Store.keysFor(q, slug).map((k) => Store.itemShort(k.any[0]));
     const far = state.me && state.me.map === slug ? `, ${Math.round(Geo.dist(state.me.p, lead.p))} m from you` : "";
     const where = art.floors.length ? Geo.floorName(art, Geo.floorOf(art, lead.p)) : "Here";
     return `<div class="qtip"><div class="qart" style="background-image:url(/a/${q.id}.webp)">${face(q.t)}<b>${esc(q.n)}</b></div>
       <p>${esc(lead.o.d)}${lead.o.c ? ` ×${lead.o.c}` : ""}</p><small>${esc(where)}${far}</small>${keys.length ? `<small class="k">${Icon("key")}${esc(keys.slice(0, 2).join(" or "))}</small>` : ""}
-      ${shown.slice(1, 4).map((i) => `<p class="also"><b>${esc(i.q.n)}</b> ${esc(i.o.d)}</p>`).join("")}${shown.length > 4 ? `<small>and ${shown.length - 4} more here</small>` : ""}</div>`;
+      ${or ? `<small>Stop ${or.n} already does this. Press to go here instead.</small>` : ""}${shown.slice(1, 4).map((i) => `<p class="also"><b>${esc(i.q.n)}</b> ${esc(i.o.d)}</p>`).join("")}${shown.length > 4 ? `<small>and ${shown.length - 4} more here</small>` : ""}</div>`;
   }
 
   // The way between stops, through doors and up stairs where that's been worked out; straight until then.
@@ -468,9 +470,9 @@
       L.polyline(line, { pane: "route", className: "route", weight: 3.5, interactive: false, legs }).addTo(layers.route);
     }
     if (plan.start && !plan.me) mark(plan.start, Icon("spawn"), "start", { tip: "<b>Your start</b>", z: 600 }).addTo(layers.route);
-    plan.order.forEach((s, i) => mark(s.p, `<em>${i + 1}</em>${tag(s.p)}`, "stop" + (state.hoverStop === i ? " hot" : "") + (s.jobs.some((j) => j.me) ? "" : ` pal p${s.jobs[0].pals[0].c}`), {
+    plan.order.forEach((s, i) => mark(s.p, `<em>${i + 1}</em>${s.jobs.length > 1 ? `<s>+${s.jobs.length - 1}</s>` : ""}${tag(s.p)}`, "stop" + (state.hoverStop === i ? " hot" : "") + (s.jobs.some((j) => j.me) ? "" : ` pal p${s.jobs[0].pals[0].c}`), {
       tip: s.jobs.map((j) => `<b>${esc(j.q.n)}</b><span>${esc(j.o.d)}</span>${j.pals.length ? `<span>${j.me ? "For you and " : "For "}${esc(Mates.list(j.pals.map((m) => m.name)))}</span>` : ""}`).join("") + floorNote(s.p), z: 700, lift: -16,
-      click: () => set({ quest: s.jobs[0].q.id, objective: s.jobs[0].o.id, tab: "quests" }),
+      click: () => { const quests = [...new Set(s.jobs.map((j) => j.q))]; if (quests.length > 1) window.App.pickFromMap(quests, s.jobs[0]); else set({ quest: quests[0].id, objective: s.jobs[0].o.id, tab: "quests" }); },
     }).addTo(layers.route));
     busy.route = [plan.start, ...plan.order.map((s) => s.p)].filter(Boolean).map((p) => around(ll(p), 17));
     if (plan.start) plan.rivals.forEach((r) => { const b = around(ll(r.p)); busy.route.push([b[0], b[1], b[2] + 50, b[3]]); });
@@ -625,7 +627,7 @@
     once("dots", [on, s.loot.join(), s.item, dr, scavStart()].join("|"), drawDots);
     once("un", on + dr + Plan.hostile() + unOn(), drawUn);
     once("poi", on + f + dr + s.picking + s.tracked.join() + scavPlan(), drawPoi);
-    once("quests", quests + s.layers.exits + s.layers.scavExits, drawQuests);
+    once("quests", (s.tab === "plan" ? planSig + s.raidMin : "") + quests + s.layers.exits + s.layers.scavExits, drawQuests);
     once("exits", [on, z, dr, planSig, s.filter, s.search, s.quest].join(), drawExits);
     once("route", [planSig, scavPlan() ? z : "", wayTick].join(), drawRoute);
     once("unmk", [on, z, dr, planSig, quests].join(), drawUnMarks);

@@ -162,5 +162,5 @@
     return out;
   }
 
-  window.Split = { LENGTHS, make, secs };
+  window.Split = { LENGTHS, make, secs, place: (slug, p) => area([p], slug) };
 })();

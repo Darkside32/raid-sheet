@@ -95,7 +95,9 @@ Walking soldiers and the arrows on your route stop after a minute without touchi
 
 Under **Plan**, say how long you want to stay: 10, 15, 20 or 30 minutes. If you have more quests on the map than fit, they're split into raids you can walk round in that time, and the one that finishes the most quests comes first. Press a raid to pick it. **Bring**, the route and the exit are then only for that raid. **All** puts everything in one route.
 
-- **Bring** lists what a raid needs. **Pack** ticks an item off. **Leave out** is for things you don't have or won't risk: every quest that needs it goes out of the plan, on every map, until you press **Put back**.
+- Some steps can be done at any one of several places, like the fuel trucks in Oil Run. The route takes the one that suits it, and the others are marked **or here** on the map. Press one, there or in the route list, to go to it instead.
+- Quests you can do on any map, like grenade kills, are listed under **Along the way** on every map.
+- **Bring** lists what a raid needs, and the app assumes you've packed it all. Press **Leave out** on anything you don't have or won't risk: every quest that needs it goes out of the plan, on every map, until you press **Put back**.
 - Once you load in, you stay on that raid until it ends, and quests from the others stay out of your route. If another raid's stops are much closer to where you spawned, or you finish with time to spare, Plan offers to swap or add it.
 - After the raid, whatever is left is split again. The app only knows a step is done if you press **Done** or Tarkov finishes the quest, so tick things off as you go.
 - A step that plants an item always comes in the same raid as the one that finds it, or a later one.

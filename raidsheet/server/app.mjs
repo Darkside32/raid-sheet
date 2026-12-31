@@ -19,8 +19,8 @@ const PORT = Number(process.env.PORT) || 4173, PHONE = PORT + 1, URL_HERE = `htt
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
 
 // --- your progress, one set per character, in my-data/progress.json
-const FIELDS = { level: "num", faction: "str", tracked: "ids", done: "ids", failed: "ids", objDone: "ids", plan: "obj", packed: "list", without: "list", got: "counts", hide: "counts", ll: "counts" };
-const blank = () => ({ level: null, faction: null, tracked: [], done: [], failed: [], objDone: [], plan: {}, packed: [], without: [], got: {}, hide: {}, ll: {}, cursor: 0 });
+const FIELDS = { level: "num", faction: "str", tracked: "ids", done: "ids", failed: "ids", objDone: "ids", plan: "obj", without: "list", got: "counts", hide: "counts", ll: "counts" };
+const blank = () => ({ level: null, faction: null, tracked: [], done: [], failed: [], objDone: [], plan: {}, without: [], got: {}, hide: {}, ll: {}, cursor: 0 });
 let saved = { v: 1, mode: null, phone: false, key: randomBytes(5).toString("hex"), paths: {}, off: {}, modes: {}, raids: [] };
 try { saved = { ...saved, ...JSON.parse(await fs.readFile(path.join(MINE, "progress.json"), "utf8")) }; } catch { /* first run */ }
 saved.tidy = { on: false, n: 0, ...saved.tidy };
