@@ -11,6 +11,15 @@ const BOX = {
 };
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const r1 = (n) => Math.round(n * 10) / 10;
+// Which points are near which, worked out once. There are thousands on a map, so only those in the same strip get compared.
+function neighbours(pts, reach, near) {
+  const byX = pts.map((_, i) => i).sort((a, b) => pts[a].p[0] - pts[b].p[0]), out = pts.map(() => []);
+  for (let a = 0; a < byX.length; a++) for (let b = a; b < byX.length && pts[byX[b]].p[0] - pts[byX[a]].p[0] <= reach; b++) {
+    const i = byX[a], j = byX[b]; if (!near(pts[i].p, pts[j].p)) continue;
+    out[i].push(j); if (i !== j) out[j].push(i);
+  }
+  return out.map((l) => l.sort((a, b) => a - b));
+}
 
 export function pricer(items) {
   const memo = new Map();
@@ -43,12 +52,14 @@ export function hotspots(map, raw, art, boxName, price) {
   const mid = (a) => a[Math.floor(a.length * 0.96)] - a[Math.floor(a.length * 0.04)];
   const reach = Math.max(7, Math.min(34, Math.max(mid(xs), mid(zs)) / 20));
 
-  const pull = (c, list) => list.reduce((s, q) => { const d = dist(c, q.p); return d < reach * 1.6 ? s + q.v * Math.exp(-(d * d) / (reach * reach)) : s; }, 0);
+  const by = neighbours(pts, reach * 1.6, (a, b) => dist(a, b) < reach * 1.6), gone = new Set(), pulls = [];
+  const pull = (n) => by[n].reduce((s, k) => { if (gone.has(k)) return s; const d = dist(pts[n].p, pts[k].p); return s + pts[k].v * Math.exp(-(d * d) / (reach * reach)); }, 0);
+  pts.forEach((q, n) => { q.n = n; });
   let left = pts.slice();
   const spots = [];
   for (let n = 0; n < 8 && left.length; n++) {
     let best = null, top = 0;
-    for (const q of left) { const s = pull(q.p, left); if (s > top) { top = s; best = q; } }
+    for (const q of left) { const s = (pulls[q.n] ??= pull(q.n)); if (s > top) { top = s; best = q; } }
     if (!best || (spots.length && top < spots[0].score * 0.16)) break;
     const near = left.filter((q) => dist(q.p, best.p) < reach * 1.25), sum = near.reduce((s, q) => s + q.v, 0);
     const c = [0, 1, 2].map((i) => near.reduce((s, q) => s + q.p[i] * q.v, 0) / sum);
@@ -63,7 +74,7 @@ export function hotspots(map, raw, art, boxName, price) {
       boxes: Object.entries(boxes).sort((a, b) => b[1] * worthOf[b[0]] - a[1] * worthOf[a[0]]).slice(0, 6),
       finds: [...finds].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([i]) => i),
     });
-    left = left.filter((q) => dist(q.p, best.p) >= reach * 1.7);
+    left = left.filter((q) => { if (dist(q.p, best.p) >= reach * 1.7) return true; gone.add(q.n); by[q.n].forEach((k) => { delete pulls[k]; }); return false; });
   }
 
   const labels = (art && art.labels) || [];
@@ -118,13 +129,16 @@ export function stops(map, raw, art, boxName, price, wanted) {
     for (const q of list.slice().sort((a, b) => b.v / b.t - a.v / a.t)) { if (t + q.t > 120) break; v += q.v; t += q.t; }
     return { v, t };
   };
+  const by = neighbours(pts, reach, close), gone = new Set(), scores = [];
+  pts.forEach((q, n) => { q.n = n; });
+  const around = (q) => by[q.n].filter((k) => !gone.has(k)).map((k) => pts[k]);
   let left = pts.slice();
   const out = [], labels = (art && art.labels) || [];
   while (out.length < 60 && left.length > 3) {
     let top = null, score = 0;
-    for (const q of left) { const s = best(left.filter((o) => close(o.p, q.p))).v; if (s > score) { score = s; top = q; } }
+    for (const q of left) { const s = (scores[q.n] ??= best(around(q)).v); if (s > score) { score = s; top = q; } }
     if (!top || (out.length && score < out[0].v * 0.12)) break;
-    const near = left.filter((q) => close(q.p, top.p)), sum = near.reduce((s, q) => s + q.v, 0) || 1;
+    const near = around(top), sum = near.reduce((s, q) => s + q.v, 0) || 1;
     const c = [0, 1, 2].map((i) => near.reduce((s, q) => s + q.p[i] * q.v, 0) / sum);
     // A real spot nearest the middle, so the number never lands inside a wall.
     const at = near.reduce((a, b) => (dist(a.p, c) <= dist(b.p, c) ? a : b)).p, b = best(near), boxes = {}, worth = {}, want = {};
@@ -133,7 +147,8 @@ export function stops(map, raw, art, boxName, price, wanted) {
       if (q.box) { boxes[q.box] = (boxes[q.box] || 0) + 1; worth[q.box] = q.w; } else loose++;
       for (const i of q.want || []) want[i] = 1 - (1 - (want[i] || 0)) * (1 - q.odds);
     }
-    left = left.filter((q) => !near.includes(q));
+    near.forEach((q) => { gone.add(q.n); by[q.n].forEach((k) => { delete scores[k]; }); });
+    left = left.filter((q) => !gone.has(q.n));
     const l = labels.filter((l) => (l.lo == null || at[1] >= l.lo) && (l.hi == null || at[1] <= l.hi)).map((l) => ({ t: l.t, d: Math.hypot(l.p[0] - at[0], l.p[1] - at[2]) })).sort((x, y) => x.d - y.d)[0];
     const e = map.extracts.map((e) => ({ t: e.n, d: dist(e.p, at) })).sort((x, y) => x.d - y.d)[0];
     if (l && l.d < 160 && NO_SCAVS.test(l.t)) continue;

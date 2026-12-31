@@ -112,7 +112,7 @@ tarkov.on("raided", (r, taken) => {
 tarkov.on("raided", (r) => {
   const m = r.mode || mode(), plan = saved.modes[m] && saved.modes[m].plan && saved.modes[m].plan[r.map];
   if (!plan || !r.end || Date.now() - r.end > 60e3) return;
-  delete plan.skip; delete plan.start; delete plan.hostile; delete plan.no; delete plan.run; save();
+  delete plan.skip; delete plan.start; delete plan.hostile; delete plan.no; delete plan.run; delete plan.pick; delete plan.again; save();
   if (m === mode()) send("progress", progress(m));
 });
 tarkov.on("raid", (r) => { log(`Raid started: ${r.map}`); });

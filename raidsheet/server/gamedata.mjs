@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { isMainThread, Worker, workerData } from "node:worker_threads";
 import { gzip as gz, gunzip as gun } from "node:zlib";
 import { hotspots, pricer, stops } from "./loot.mjs";
 const need = createRequire(import.meta.url), { normalize, nameItems } = need("./normalize.cjs"), { guns } = need("./guns.cjs"), { stash } = need("./stash.cjs"), { gear } = need("./gear.cjs"), { source } = need("./source.cjs");
@@ -66,7 +67,16 @@ export class GameData {
   stale(mode) { return !this.db[mode] || this.db[mode].shape !== SHAPE || Date.now() - new Date(this.db[mode].stamp) > HOURS * 36e5; }
 
   update(mode) {
-    return (this.busy[mode] = this.busy[mode] || this.pull(mode).then(() => { this.failed[mode] = false; }, (e) => { this.failed[mode] = true; throw e; }).finally(() => { delete this.busy[mode]; }));
+    return (this.busy[mode] = this.busy[mode] || this.fresh(mode).then(() => { this.failed[mode] = false; }, (e) => { this.failed[mode] = true; throw e; }).finally(() => { delete this.busy[mode]; }));
+  }
+  // Working through the new data takes a few seconds, so another thread does it and the app keeps answering meanwhile.
+  async fresh(mode) {
+    await new Promise((ok, no) => {
+      const w = new Worker(new URL(import.meta.url), { workerData: { refresh: mode, dir: this.dir } });
+      w.on("error", no).on("exit", (code) => (code ? no(new Error("The data refresh stopped early")) : ok()));
+    });
+    this.keep(mode, await fs.readFile(this.file(mode)));
+    await this.unpack(mode);
   }
   async pull(mode) {
     const names = ["tasks", "tasks_en", "maps", "maps_en", "traders", "traders_en", "items", "items_en", "hideout", "hideout_en", "barters", "crafts"];
@@ -88,7 +98,6 @@ export class GameData {
     await fs.writeFile(this.file(mode, "stash"), await gzip(JSON.stringify({ stamp: d.stamp, ...stash({ items, itemsEn, traders }) }), { level: 7 }));
     await fs.writeFile(this.file(mode, "gear"), await gzip(JSON.stringify({ stamp: d.stamp, ...gear({ items, itemsEn, traders, barters }, price) }), { level: 7 }));
     await fs.writeFile(this.file(mode), buf);
-    this.keep(mode, buf);
-    await this.unpack(mode);
   }
 }
+if (!isMainThread && workerData && workerData.refresh) await new GameData(workerData.dir).pull(workerData.refresh);

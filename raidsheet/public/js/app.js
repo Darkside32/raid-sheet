@@ -285,17 +285,47 @@
       <p>${at ? `${short(at.m)} has ${plural(at.mine, "quest")} for you and ${at.theirs} for ${names}${at.both ? `, ${at.both} of them shared` : ""}.` : `Neither of you has a quest on ${short(here())}.`}${top && top.m.slug !== state.map && (!at || top.score > at.score) ? html` You'd both get more done on <button class="link" onClick=${() => go(top.m.slug)}>${short(top.m)}</button>.` : at && top === at ? " That's the best map for you both right now." : ""}</p></section>`;
   }
   const sureText = (e) => (e.sure <= 2 ? "Nearest exit that should let you out." : e.sure === 3 ? "Nearest exit you can open yourself." : "No sure exit here, so check your list early.");
+  const some = (a, n = 2) => (a.length > n + 1 ? `${a.slice(0, n).join(", ")} and ${a.length - n} more` : Mates.list(a));
+  // One raid: where it is, what it gets you, and how long it takes.
+  function RaidCard({ r, n, on, act }) {
+    const names = Mates.list(Mates.pals().map((m) => m.name)), opens = r.opens.length;
+    return html`<li><button class="raid-go" aria-pressed=${on} onClick=${act}><em>${n}</em><span><b>${r.name}</b>
+      <span>${r.done.length ? html`Finishes ${some(r.done.map((q) => q.n))}${opens ? `, which opens ${plural(opens, "quest")}` : ""}${r.theirs.length ? `, plus ${r.theirs.length} for ${names}` : ""}.` : r.theirs.length ? `Finishes ${some(r.theirs.map((q) => q.n))} for ${names}.` : `Gets you further with ${some(r.quests.map((q) => q.n))}.`}</span>
+      <small>${[r.stops.length ? plural(r.stops.length, "stop") : null, r.exit ? `out by ${r.exit}` : null].filter(Boolean).join(", ")}, about ${r.mins} min</small></span></button></li>`;
+  }
+  function Raids({ plan }) {
+    const [all, setAll] = useState(false), held = Plan.kept(), list = plan.raids;
+    if (held) return null;
+    const show = all || list.length < 6 ? list : list.slice(0, Math.max(4, plan.at + 1));
+    return html`<section class="split"><h3>How long to stay</h3>
+      <div class="pick mins" role="group" aria-label="Minutes to stay">${Split.LENGTHS.concat(0).map((n) => html`<button aria-pressed=${state.raidMin === n} onClick=${() => set({ raidMin: n })}>${n ? `${n} min` : "All"}</button>`)}</div>
+      ${!state.raidMin ? html`<p class="fine">Every quest here in one route, however long it takes.</p>` : list.length > 1 ? html`<h3>Your raids here<small>${list.length}</small></h3>
+        <ol class="raidlist">${show.map((r, i) => html`<${RaidCard} key=${r.ids[0]} r=${r} n=${i + 1} on=${i === plan.at} act=${() => { Plan.pick(r.ids); if (r.path.length) showSpots(r.path); }} />`)}</ol>
+        ${show.length < list.length ? html`<button class="link" onClick=${() => setAll(true)}>Show all ${list.length}</button>` : null}
+        <p class="fine">The one that gets you furthest is first. Times are a guess from an average spawn, without fights.${state.duo && Mates.pals().length ? " Choose the same time as your friend and you'll both see the same raids." : ""}</p>` : null}</section>`;
+  }
+  // In a raid: a closer one to do instead, something to carry on with, and the rest for later.
+  function Later({ plan, m, now }) {
+    const held = Plan.kept(); if (!held || !plan.others.length) return null;
+    const need = (r) => { const l = Plan.asks(r); return l.length ? ` and needs ${some([...new Set(l.map(Store.itemShort))])}` : ""; }, by = plan.others.filter((x) => x.d !== null).sort((a, b) => a.d - b.d)[0], first = plan.order[0], ran = Plan.clock(), r = raidLeft();
+    const closer = by && first && ran !== null && ran < 8 && first.leg - by.d > 250;
+    if (now) return closer ? html`<section class="split"><h3>A closer one</h3><p>${by.r.name} starts ${num(by.d)} m from you${need(by.r)}. The raid you're on starts ${num(first.leg)} m away.</p><button class="btn" onClick=${() => Plan.pick(by.r.ids)}>Do ${by.r.name} instead</button></section>` : null;
+    return html`${by && !first && plan.me && r && r.left > (by.r.mins + 3) * 60e3 ? html`<section class="split"><h3>Got time for more?</h3><p>${by.r.name} is ${num(by.d)} m from you, takes about ${by.r.mins} min${need(by.r)}.</p><button class="btn" onClick=${() => Plan.pick(held.concat(by.r.ids))}>Add it to this raid</button></section>` : null}
+      <section class="split"><details><summary>Next raids on ${short(m)}<small>${plan.others.length}</small></summary><ol class="raidlist">${plan.others.map((x, i) => html`<${RaidCard} key=${x.r.ids[0]} r=${x.r} n=${i + 1} on=${false} act=${() => Plan.pick(x.r.ids)} />`)}</ol><p class="fine">Press one to do it now instead.</p></details></section>`;
+  }
   function PmcPlan() {
     const m = here(), plan = Plan.current(), any = Plan.quests().length, skipped = plan.placed.filter((j) => j.skipped);
     const pack = (id) => set({ packed: state.packed.includes(id) ? state.packed.filter((x) => x !== id) : state.packed.concat(id) });
     const bring = plan.keys.map((k) => ({ ...k, n: 1, key: true })).concat(plan.gear).sort((a, b) => b.me - a.me);
-    return html`<div class="scroll plan" key=${state.map}><${Together} />
+    const inside = Plan.clock() !== null, packing = bring.length ? html`<section><h3>Bring</h3><ul class="bring">${bring.map((k) => html`<li class=${state.packed.includes(k.id) ? "done" : ""}><button aria-pressed=${state.packed.includes(k.id)} onClick=${() => pack(k.id)}><${Cell} id=${k.any[0]} n=${k.n} on=${state.packed.includes(k.id)} /><span><b>${[...new Set(k.any.map(Store.itemShort))].slice(0, 2).join(" or ")}</b><small>${k.q.join(", ")}${k.fir ? ". Found in raid" : ""}</small>${forPal(k, k.key ? "One of you is enough" : k.me ? "needs the same" : null)}</span></button></li>`)}</ul></section>` : null; // no use for a packing list once you're in
+    return html`<div class="scroll plan" key=${state.map}><${Together} />${any && plan.placed.length ? html`<${Raids} plan=${plan} />` : null}
       ${!any ? html`<${Elsewhere} open=${[]} />` : html`
-      ${bring.length ? html`<section><h3>Bring</h3><ul class="bring">${bring.map((k) => html`<li class=${state.packed.includes(k.id) ? "done" : ""}><button aria-pressed=${state.packed.includes(k.id)} onClick=${() => pack(k.id)}><${Cell} id=${k.any[0]} n=${k.n} on=${state.packed.includes(k.id)} /><span><b>${k.any.slice(0, 2).map(Store.itemShort).join(" or ")}</b><small>${k.q.join(", ")}${k.fir ? ". Found in raid" : ""}</small>${forPal(k, k.key ? "One of you is enough" : k.me ? "needs the same" : null)}</span></button></li>`)}</ul></section>` : null}`}
+      ${inside ? null : packing}`}
       ${plan.me ? (plan.rivals.length ? html`<section><h3>Who starts near you</h3><p>Closest other spawns: ${plan.rivals.slice(0, 3).map((r, i) => html`${i ? ", " : ""}<b>${num(r.d)} m</b> ${r.w}`)}. Watch those first.</p></section>` : null) : html`<section><h3>Your start</h3>
         ${plan.start ? html`<p>${plan.rivals.length ? html`Closest other spawns: ${plan.rivals.slice(0, 3).map((r, i) => html`${i ? ", " : ""}<b>${num(r.d)} m</b> ${r.w}`)}. Watch those first.` : "No other PMC spawns close by."}</p>` : html`<p>Set your spawn to see who starts near you and get the shortest route. A screenshot in raid sets it for you.</p>`}
         <div class="bar flat"><button class=${"btn" + (plan.start ? "" : " main")} aria-pressed=${state.picking} onClick=${Plan.pickStart}>${state.picking ? "Now click the map" : plan.start ? "Move start" : "Pick my spawn"}</button>${plan.start ? html`<button class="btn" onClick=${() => Plan.patch({ start: null })}>Clear</button>` : null}</div></section>`}
-      ${any && plan.order.length ? html`<section><h3>Route<small>${num(plan.total)} m</small></h3>${plan.me ? html`<p class="fine">The best way round from where you are. Every screenshot updates it.</p>` : null}<ol class="stops">
+      <${Later} plan=${plan} m=${m} now />
+      ${any && plan.order.length ? html`<section><h3>${Plan.kept() ? "This raid" : "Route"}<small>${num(plan.total)} m, about ${plan.mins} min</small></h3>${plan.me ? html`<p class="fine">The best way round from where you are. Every screenshot updates it.</p>` : null}<ol class="stops">
         ${plan.order.map((s, i) => html`<li key=${s.jobs[0].o.id} onMouseEnter=${() => set({ hoverStop: i })} onMouseLeave=${() => set({ hoverStop: null })}><button class="go" style=${s.jobs.some((j) => j.me) ? null : { background: Mates.colour(s.jobs[0].pals[0]) }} aria-label=${"Show stop " + (i + 1)} onClick=${() => showSpots([s.p])}>${i + 1}</button><div>
           ${s.jobs.map((j) => html`<p><button class="link" onClick=${() => openQuest(j.q.id, j.o.id)}>${j.q.n}</button><span>${j.o.d}${j.o.c ? ` ×${j.o.c}` : ""}</span>${forPal(j)}</p>`)}
           <div class="acts">${s.leg ? html`<span>${num(s.leg)} m</span>` : null}${MapView.art.floors.length ? html`<span>${Geo.floorName(MapView.art, MapView.floorOf(s.p))}</span>` : null}${s.jobs.some((j) => j.me) ? html`<button class="link" onClick=${() => s.jobs.filter((j) => j.me).forEach((j) => Store.tickObjective(j.o.id))}>Done</button>` : null}<button class="link" onClick=${() => Plan.skip(s.jobs.map((j) => j.o.id))}>Skip</button></div></div></li>`)}
@@ -305,6 +335,8 @@
           <div class="acts"><button class="link" onClick=${() => Plan.notMine(plan.exit.n)}>Not on my list</button></div></div></li>` : null}</ol>
         <p class="fine">Straight lines, so walk around walls. Tarkov doesn't give everyone the same exits, so double-tap O early and press Not on my list if this one is missing.</p></section>` : null}
       ${any && plan.me && !plan.order.length && plan.exit ? html`<section><h3>Way out<small>${num(plan.total)} m</small></h3><p>Nothing left on your route, so head for <button class="link" onClick=${() => showSpots([plan.exit.p])}>${plan.exit.n}</button>.</p></section>` : null}
+      <${Later} plan=${plan} m=${m} />
+      ${inside ? packing : null}
       ${plan.been.length ? html`<section><h3>Been there</h3><p>You've stood at these, so they're off your route. Tick off what you finished.</p><ul class="loose">${plan.been.map((j) => html`<li key=${j.o.id}><button class="tick" role="checkbox" aria-checked="false" disabled=${!j.me} aria-label=${"Done: " + j.o.d} onClick=${() => Store.tickObjective(j.o.id)}><${I} n=${Store.GLYPH[j.o.t] || "dot"} /></button><p><button class="link" onClick=${() => openQuest(j.q.id, j.o.id)}>${j.q.n}</button><span>${j.o.d}</span>${forPal(j)}<button class="link" onClick=${() => Plan.putBack(j.o.id)}>Put back on the route</button></p></li>`)}</ul></section>` : null}
       ${any && plan.loose.length ? html`<section><h3>Along the way</h3><ul class="loose">${plan.loose.map((j) => html`<li><button class="tick" role="checkbox" aria-checked="false" disabled=${!j.me} aria-label=${"Done: " + j.o.d} onClick=${() => Store.tickObjective(j.o.id)}><${I} n=${Store.GLYPH[j.o.t] || "dot"} /></button><p><button class="link" onClick=${() => openQuest(j.q.id, j.o.id)}>${j.q.n}</button><span>${j.o.d}${j.o.c ? ` ×${j.o.c}` : ""}</span>${forPal(j)}</p></li>`)}</ul></section>` : null}
       ${plan.no.length ? html`<p class="fine pad">Not on your exit list: ${plan.no.join(", ")}. <button class="link" onClick=${() => Plan.patch({ no: [] })}>Put back</button></p>` : null}

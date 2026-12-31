@@ -36,9 +36,12 @@
     set(patch);
     if (l.raid && at && sig !== where) set({ runAs: l.raid.scav ? "scav" : "pmc" });
     // Loading into a raid brings its map up by itself.
+    if (l.raid && !l.raid.scav) requestAnimationFrame(Plan.lock); // the raid you planned is the one you're on
     if (at && sig !== where && state.follow && Store.db.map && Store.db.map[at]) {
       if (at !== state.map) window.App.go(at);
-      set({ tab: l.raid && l.raid.scav ? "plan" : "quests", quest: null, filter: "tracked", ruler: null, layers: { ...state.layers, exits: !(l.raid && l.raid.scav), scavExits: !!(l.raid && l.raid.scav) } });
+      // Straight to the plan if there's one to follow: a Scav run, or one raid out of several here.
+      const planned = (l.raid && l.raid.scav) || state.tab === "plan" || (state.raidMin && Plan.current().raids.length > 1);
+      set({ tab: planned ? "plan" : "quests", quest: null, filter: "tracked", ruler: null, layers: { ...state.layers, exits: !(l.raid && l.raid.scav), scavExits: !!(l.raid && l.raid.scav) } });
     }
     where = at ? sig : "";
   }

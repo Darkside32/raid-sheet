@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const KEY = "raidsheet.v2";
-  const SAVED = ["map", "tab", "filter", "kappa", "layers", "base", "loot", "best", "follow", "gun", "gunOwn", "gunGoal", "gunRecent", "kit", "gunView", "stash", "runAs", "runMin", "deep", "deepKnown", "duo", "voice", "voiceVol"];
+  const SAVED = ["map", "tab", "filter", "kappa", "layers", "base", "loot", "best", "follow", "gun", "gunOwn", "gunGoal", "gunRecent", "kit", "gunView", "stash", "runAs", "runMin", "raidMin", "deep", "deepKnown", "duo", "voice", "voiceVol"];
   const PROGRESS = ["level", "faction", "tracked", "done", "failed", "objDone", "plan", "packed", "got", "hide", "ll"];
 
   const state = {
@@ -12,7 +12,7 @@
     filter: "tracked", kappa: false, search: "",
     layers: { exits: true, scavExits: false, spawns: false, scavs: false, bosses: false, locks: false, hazards: true, switches: false, guns: false, transits: false, btr: false, heat: false, un: true },
     loot: [], item: null, floor: null, base: "both", spot: null, ruler: null, open: null, bare: false, follow: true,
-    gun: null, gunOwn: {}, gunGoal: "recoil", gunRecent: [], gunFind: "", gunSays: null, kit: null, gunView: "gun", ll: {}, stash: null, stashOpen: false, stashSays: null, runAs: "pmc", runMin: 15,
+    gun: null, gunOwn: {}, gunGoal: "recoil", gunRecent: [], gunFind: "", gunSays: null, kit: null, gunView: "gun", ll: {}, stash: null, stashOpen: false, stashSays: null, runAs: "pmc", runMin: 15, raidMin: 15,
     deep: false, deepBusy: false, deepKnown: false, duo: false, pinging: null, aiming: false, door: null, voice: false, voiceVol: 1,
     me: null, code: null, picking: false, drill: null, best: {}, live: null, owner: false, toasts: [], getting: false, later: 0,
   };
